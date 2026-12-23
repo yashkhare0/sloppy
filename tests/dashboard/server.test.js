@@ -280,6 +280,18 @@ test('retained Markdown and dashboard agree on pre-classification version-one fi
   assert.equal(await (await fetch(`${base}/api/projects/${id}/report.json`)).text(), raw);
 });
 
+test('rejects malformed optional values before they reach the dashboard', async context => {
+  const { root, directory } = await fixture(context);
+  const { project, file } = saveReport(root, directory, { issues: [issue(0)] });
+  const report = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const entry = { root: project, reportFile: file };
+  fs.writeFileSync(file, JSON.stringify({ ...report, mode: 42 }));
+  await assert.rejects(readReport(entry), /format is invalid/);
+  report.findings[0].column = '4';
+  fs.writeFileSync(file, JSON.stringify(report));
+  await assert.rejects(readReport(entry), /findings or checks are invalid/);
+});
+
 test('legacy reports keep unavailable category analytics distinct from zero findings', async context => {
   const { root, directory, base } = await fixture(context);
   const { file, id } = saveReport(root, directory, { issues: [issue(0)] });

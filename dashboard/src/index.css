@@ -134,7 +134,7 @@ body { margin: 0; }
 a:focus-visible, summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
 code { font-size: 0.95em; }
 .skip-link { position: absolute; top: 12px; left: 12px; transform: translateY(-200%); }
-.skip-link:focus { transform: none; background: var(--background); padding: 8px 12px; }
+.skip-link:focus { z-index: 50; transform: none; background: var(--background); padding: 8px 12px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

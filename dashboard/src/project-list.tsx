@@ -26,7 +26,10 @@ export function ProjectList() {
 function ProjectReports({ data, search, onSearch }: { data: ProjectsResponse; search: string; onSearch: (value: string) => void }) {
   if (data.projects.length === 0 && data.discovering) return <ReportLoading />;
   if (data.projects.length === 0 && data.discoveryError) return <ReportError message={data.discoveryError} />;
-  if (data.projects.length === 0) return <BlankState title="No reports yet">Run <code>sloppy check</code> in a project. Its saved report will appear here automatically.</BlankState>;
+  const warning = data.unreadableDirectories > 0
+    ? <p className="mt-6 text-xs text-muted-foreground">Could not read {formatCount(data.unreadableDirectories)} {data.unreadableDirectories === 1 ? 'folder' : 'folders'}. Use <code>sloppy dashboard --root PATH</code> to scan another folder.</p>
+    : null;
+  if (data.projects.length === 0) return <><BlankState title="No reports yet">Run <code>sloppy check</code> in a project. Its saved report will appear here automatically.</BlankState>{warning}</>;
   const query = search.toLowerCase().trim();
   const visible = data.projects.filter(project => `${project.name} ${project.root}`.toLowerCase().includes(query));
   return <>
@@ -37,7 +40,7 @@ function ProjectReports({ data, search, onSearch }: { data: ProjectsResponse; se
       {visible.length ? <ProjectTable projects={visible} /> : <BlankState title="No matching projects">Try another project name or path.</BlankState>}
       {data.discovering ? <p className="mt-6 text-xs text-muted-foreground" role="status">Discovering other saved reports…</p> : null}
       {data.discoveryError ? <Alert className="mt-6"><AlertTitle>Discovery incomplete</AlertTitle><AlertDescription>{data.discoveryError}</AlertDescription></Alert> : null}
-      {data.unreadableDirectories > 0 ? <p className="mt-6 text-xs text-muted-foreground">{formatCount(data.unreadableDirectories)} folders could not be read during discovery. Use <code>sloppy dashboard --root PATH</code> to scan another folder.</p> : null}
+      {warning}
     </>;
 }
 

@@ -6,7 +6,7 @@
   "type": "module",
   "bin": { "sloppy": "src/cli/main.js" },
   "scripts": {
-    "test": "node --test",
+    "test": "node --experimental-strip-types --import ./tests/isolate-catalog.js --test",
     "check": "node src/cli/main.js check",
     "dev": "pnpm --dir dashboard dev",
     "build": "pnpm --dir dashboard build",

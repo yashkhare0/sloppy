@@ -22,7 +22,16 @@ export function ProjectDetail({ id }: { id: string }) {
   });
   const [filters, setFilters] = useState(() => {
     const query = new URLSearchParams(window.location.search);
-    return { q: query.get('q') ?? '', level: query.get('level') ?? 'all', page: Number(query.get('page') ?? 1), sort: query.get('sort') ?? 'order', direction: query.get('direction') ?? 'asc' };
+    const page = Number(query.get('page'));
+    const sort = query.get('sort') ?? '';
+    const level = query.get('level') ?? '';
+    return {
+      q: (query.get('q') ?? '').slice(0, 500),
+      level: severityLevels.some(value => value === level) ? level : 'all',
+      page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+      sort: ['level', 'message', 'file', 'blocksGate'].includes(sort) ? sort : 'order',
+      direction: query.get('direction') === 'desc' ? 'desc' : 'asc',
+    };
   });
   const { q: query, level, page, sort, direction } = filters;
   const params = new URLSearchParams({ q: query, level, page: String(page), sort, direction });

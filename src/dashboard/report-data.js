@@ -36,16 +36,20 @@ export async function resolveReportFile(entry) {
 function validateReport(report, entry) {
   if (report.version !== 1 || report.root !== entry.root || typeof report.complete !== 'boolean' || typeof report.passed !== 'boolean'
     || !report.summary || !['files', 'errors', 'warnings', 'baseline'].every(key => count(report.summary[key]))
-    || !Array.isArray(report.findings) || !Array.isArray(report.checks)) throw new Error('Report format is invalid. Run sloppy check again.');
-  if (!report.findings.every(validFinding)
-    || !report.checks.every(item => item && typeof item.name === 'string' && typeof item.status === 'string')) {
+    || (report.mode != null && typeof report.mode !== 'string')) throw new Error('Report format is invalid. Run sloppy check again.');
+  if (!validRecords(report)) {
     throw new Error('Report findings or checks are invalid. Run sloppy check again.');
   }
 }
 
+function validRecords(report) {
+  return Array.isArray(report.findings) && report.findings.every(validFinding)
+    && Array.isArray(report.checks) && report.checks.every(item => item && typeof item.name === 'string' && typeof item.status === 'string');
+}
+
 function validFinding(item) {
   return item && typeof item.ruleId === 'string' && typeof item.file === 'string' && typeof item.message === 'string'
-    && count(item.line) && typeof item.severity === 'string';
+    && count(item.line) && (item.column == null || count(item.column)) && typeof item.severity === 'string';
 }
 
 function reportGroups(groups) {
