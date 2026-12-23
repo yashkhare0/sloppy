@@ -13,7 +13,12 @@ const limits = {
   file: [300, 500], function: [40, 80], component: [100, 180],
   class: [200, 350], complexity: [8, 12], nesting: [3, 4], parameters: [4, 6],
 };
-const ignored = ['**/node_modules/**', '**/.git/**', '**/.next/**', '**/.output/**', '**/.nuxt/**', '**/convex/_generated/**', '**/.venv*/**', '**/.claude/worktrees/**', '**/.codex/worktrees/**', '**/.tmp-tests-fs/**', '**/venv/**', '**/__pycache__/**', '**/dist/**', '**/build/**', '**/coverage/**', '**/*.d.ts', '**/*.generated.*', '**/*.gen.*'];
+const ignored = [
+  '**/node_modules/**', '**/.git/**', '**/.next/**', '**/.output/**', '**/.nuxt/**',
+  '**/convex/_generated/**', '**/.venv*/**', '**/.claude/worktrees/**', '**/.codex/worktrees/**',
+  '**/.mistral/repositories/**', '**/.mistral/runtime/**', '**/.tmp-tests-fs/**', '**/venv/**',
+  '**/__pycache__/**', '**/dist/**', '**/build/**', '**/coverage/**', '**/*.d.ts', '**/*.generated.*', '**/*.gen.*',
+];
 export function detect(root, files = discover(root, ignored)) {
   const packageFiles = files.filter(f => /(^|\/)package\.json$/.test(f));
   const deps = {};
@@ -41,6 +46,20 @@ export function nextApplicationRoots(root, files) {
     }
   }).map(file => path.posix.dirname(file)).sort((left, right) => left.length - right.length || left.localeCompare(right));
 }
+function defaultBoundaries(files) {
+  const boundaries = [
+    { from: ['src/shared/**', 'src/lib/**'], disallow: ['src/features/**', 'src/app/**'], reason: 'Shared modules must not depend on application features.' },
+  ];
+  if (files.includes('apps/api/pyproject.toml') && files.includes('apps/worker/pyproject.toml')
+      && files.some(file => /^packages\/py\/[^/]+\/pyproject\.toml$/.test(file))) {
+    boundaries.push({
+      from: ['packages/py/!(cli)/src/**'], disallow: ['apps/api/src/**', 'apps/worker/src/**'],
+      reason: 'Shared packages must not import application entrypoints. Pass the required data in from the caller.',
+    });
+  }
+  return boundaries;
+}
+
 export function defaults(root) {
   const files = discover(root, ignored);
   const project = detect(root, files);
@@ -59,9 +78,7 @@ export function defaults(root) {
     exclude,
     limits, overrides: [{ files: ['**/*.test.*', '**/*.spec.*', '**/test_*.py', '**/tests/**', '**/test/**'], reason: 'Tests often contain repetitive arrangements and assertions.', limits: { file: [500, 800], function: [80, 160] } }],
     naming: { files: true, identifiers: true },
-    boundaries: [
-      { from: ['src/shared/**', 'src/lib/**'], disallow: ['src/features/**', 'src/app/**'], reason: 'Shared modules must not depend on application features.' },
-    ],
+    boundaries: defaultBoundaries(files),
     checks: {
       javascriptLint: project.javascript, typescriptLint: project.typescript,
       typescriptTypes: project.typescript, pythonLint: project.python,

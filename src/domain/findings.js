@@ -17,7 +17,7 @@ export function normalizeReportFinding(item) {
 const lowConfidenceRules = new Set([
   'python/unused-definition', 'python/inline-prompt',
   'dead-code/unreachable-module-candidate',
-  'maintainability/duplicate-body', 'maintainability/pass-through-wrapper',
+  'maintainability/duplicate-body', 'maintainability/pass-through-wrapper', 'maintainability/mirrored-model',
 ]);
 
 const policyRules = new Set([

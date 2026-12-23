@@ -36,9 +36,13 @@ Per-repository installation leaves machine-wide Git settings unchanged. `sloppy 
 
 ## During an edit
 
+New configurations exclude downloaded trees under `.mistral/repositories/` and `.mistral/runtime/`. In a workspace with Python manifests for `apps/api`, `apps/worker` and at least one `packages/py/*` package, the generated policy keeps shared Python packages independent of the API and worker. The CLI package is an entrypoint and can call either. Edit `boundaries` to reflect the actual dependency directions. Initialization does not change existing configurations.
+
 Run `sloppy quick src/orders.py` from the configured project root. Add more source paths separated by spaces, or omit them to see project-wide results. Sloppy analyzes the full source graph for ownership, imports and structure, then filters findings to the requested files, including import targets and cycle paths. A missing or excluded path exits with code 2.
 
 This command leaves saved reports and the dashboard alone. Run the project's lint, type checks and behavior tests separately. Use `sloppy check` for the full assessment.
+
+When a file is named and the gate passes, quick can show one optional design check. In Python it looks for private functions that pass parameters straight through to another function in the same file, and simple functions that copy identically typed fields from a local Pydantic model to a local dataclass. A distinct consumer contract can justify either pattern. These checks use syntax, do not resolve aliases across files and never trigger automatic edits.
 
 ## Project dashboard
 

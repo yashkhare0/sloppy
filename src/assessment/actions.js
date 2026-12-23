@@ -43,7 +43,7 @@ function example({ first: item, count }) {
   return `${location} ${brief(item.ruleId, 80)}${repeat}: ${context} — ${advice}`;
 }
 
-export function nextSteps(report) {
+export function nextSteps(report, { focused = false } = {}) {
   if (!report.complete) {
     const failures = report.checks.filter(check => check.status === 'failed');
     return [
@@ -52,7 +52,14 @@ export function nextSteps(report) {
       ...(failures.length > 3 ? [`Plus ${failures.length - 3} other failed checks.`] : []),
     ];
   }
-  if (report.passed) return ['No blocking fixes. Leave unrelated advisories alone.'];
+  if (report.passed) {
+    const lines = ['No blocking fixes. Leave unrelated advisories alone.'];
+    if (focused) {
+      const candidate = report.findings.find(item => !item.baseline && item.ruleId.startsWith('maintainability/'));
+      if (candidate) lines.push(`Optional design check: ${example({ first: candidate, count: 1 })}`);
+    }
+    return lines;
+  }
   const groups = blockers(report.findings);
   const hidden = report.summary.gateErrors - groups.reduce((sum, group) => sum + group.count, 0);
   return [
