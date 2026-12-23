@@ -6,6 +6,7 @@ import pathlib
 import re
 import sys
 import tokenize
+from collections import deque
 from typing import TypeGuard, cast
 
 from analysis.python.parser.health import code_health
@@ -28,20 +29,38 @@ from analysis.python.parser.protocol import (
 )
 
 
+def _typing_guards(tree: ast.Module) -> set[str]:
+    guards: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            guards.update(f'{alias.asname or alias.name}.TYPE_CHECKING' for alias in node.names if alias.name == 'typing')
+        elif isinstance(node, ast.ImportFrom) and node.module == 'typing' and not node.level:
+            guards.update(alias.asname or alias.name for alias in node.names if alias.name == 'TYPE_CHECKING')
+    return guards
+
+
 def imports(tree: ast.Module) -> list[ImportEntry]:
+    guards = _typing_guards(tree)
     result: list[ImportEntry] = []
-    for node in ast.walk(tree):
-        result.extend(_import_records(node))
+    pending: deque[tuple[ast.AST, bool]] = deque([(tree, False)])
+    while pending:
+        node, type_only = pending.popleft()
+        if isinstance(node, ast.If) and isinstance(node.test, (ast.Name, ast.Attribute)) and ast.unparse(node.test) in guards:
+            pending.extend((child, True) for child in node.body)
+            pending.extend((child, type_only) for child in node.orelse)
+        else:
+            pending.extend((child, type_only) for child in ast.iter_child_nodes(node))
+        result.extend(_import_records(node, type_only))
     return result
 
 
-def _import_records(node: ast.AST) -> list[ImportEntry]:
+def _import_records(node: ast.AST, type_only: bool) -> list[ImportEntry]:
     if isinstance(node, ast.Import):
-        return [ImportRecord(module=alias.name, level=0, line=node.lineno) for alias in node.names]
+        return [ImportRecord(module=alias.name, level=0, line=node.lineno, type_only=type_only) for alias in node.names]
     if isinstance(node, ast.ImportFrom):
         record = FromImportRecord(
             module=node.module or '', level=node.level,
-            line=node.lineno, names=[alias.name for alias in node.names],
+            line=node.lineno, type_only=type_only, names=[alias.name for alias in node.names],
         )
         return [record]
     return []

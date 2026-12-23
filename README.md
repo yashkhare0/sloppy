@@ -34,6 +34,12 @@ sloppy check
 
 Per-repository installation leaves machine-wide Git settings unchanged. `sloppy default-hook` explicitly installs the optional machine-wide advisory dispatcher described below.
 
+## During an edit
+
+Run `sloppy quick src/orders.py` from the configured project root. Add more source paths separated by spaces, or omit them to see project-wide results. Sloppy analyzes the full source graph for ownership, imports and structure, then filters findings to the requested files, including import targets and cycle paths. A missing or excluded path exits with code 2.
+
+This command leaves saved reports and the dashboard alone. Run the project's lint, type checks and behavior tests separately. Use `sloppy check` for the full assessment.
+
 ## Project dashboard
 
 Build and open the local dashboard from the Sloppy checkout:
@@ -108,7 +114,7 @@ Python dependency CVE scanning is opt-in because it contacts the OSV vulnerabili
 sloppy check --python-dependency-audit
 ```
 
-Local Python import boundaries/cycles resolve conventional root/`src` packages and relative imports; custom import hooks and dynamically constructed imports cannot be proven. TypeScript graph checks cover selected source files and statically named imports/re-exports/`require` calls. Adjust include patterns to cover all owned modules. Multi-tsconfig aliases use the first matching configured project's compiler options.
+Python import checks resolve the project root, `src`, configured `python.extraPaths` and relative imports. Imports inside direct `if TYPE_CHECKING:` or `if typing.TYPE_CHECKING:` guards still count for ownership, but a cycle requiring one of those imports is advisory. Custom import hooks and dynamic imports are outside this check. TypeScript graph checks cover selected source files and statically named imports/re-exports/`require` calls. Adjust include patterns to cover all owned modules. Multi-tsconfig aliases use the first matching configured project's compiler options.
 
 ## Editable rules
 
