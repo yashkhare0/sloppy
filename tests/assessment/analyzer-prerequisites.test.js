@@ -27,6 +27,63 @@ const tsconfig = JSON.stringify({ compilerOptions: {
 }, include: ['src'] });
 const cli = path.resolve('src/cli/main.js');
 
+test('workspace imports enforce ownership and cycles across nested Python roots', async t => {
+  const product = 'packages/product/src/product/model.py';
+  const api = 'apps/api/src/api/route.py';
+  const { root, config, save } = fixture(t, {
+    'packages/product/pyproject.toml': '', 'apps/api/pyproject.toml': '',
+    [product]: 'from api.route import handler\n', [api]: 'import product.model\n',
+  });
+  config.boundaries = [{ from: ['packages/**'], disallow: ['apps/**'], reason: 'Keep HTTP in the API.' }];
+  config.checks.pythonTypes = false;
+  save();
+  const report = await check(root, path.join(root, 'report'));
+  assert.equal(report.complete, true);
+  const violation = report.findings.find(f => f.ruleId === 'architecture/import-boundary');
+  assert.equal(violation?.evidence.target, api);
+  assert.equal(violation.file, product);
+  assert.ok(report.findings.some(f => f.ruleId === 'architecture/circular-import'));
+});
+
+test('quick uses configured roots and checks focused files without replacing the full report', t => {
+  const product = 'src/product.py';
+  const { root, config, save } = fixture(t, {
+    [product]: 'import worker.job\n', 'custom/worker/job.py': 'import product\n',
+    'src/ok.py': 'ok = True\n', '.sloppy/report.json': 'sentinel',
+  });
+  config.python.extraPaths = ['custom'];
+  config.boundaries = [{ from: ['src/**'], disallow: ['custom/**'], reason: 'Keep jobs in the worker.' }];
+  save();
+  const quick = (...args) => run(process.execPath, [cli, 'quick', ...args], root);
+  const broken = quick(product);
+  assert.equal(broken.status, 1, broken.stderr);
+  assert.match(broken.stdout, /src\/product.py:1.*architecture\/import-boundary.*Keep jobs in the worker/);
+  assert.match(broken.stdout, /architecture\/circular-import/);
+  assert.match(quick('custom/worker/job.py').stdout, /architecture\/import-boundary/);
+  assert.equal(quick('src/ok.py').status, 0);
+  assert.equal(quick('src/typo.py').status, 2);
+  assert.equal(quick().status, 1);
+  config.python.executable = 'missing-sloppy-python';
+  save();
+  assert.equal(quick().status, 2);
+  assert.equal(fs.readFileSync(path.join(root, '.sloppy/report.json'), 'utf8'), 'sentinel');
+});
+
+test('quick reports ownership violations and rejects a missing baseline without invoking typed lint', t => {
+  const { root, config, save } = fixture(t, {
+    'src/utils.ts': 'import { id } from "uninstalled"; export const value = id();',
+  });
+  save();
+  const quick = () => run(process.execPath, [cli, 'quick', '--root', root, 'src/utils.ts'], root);
+  const result = quick();
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /organization\/vague-module-name/);
+  assert.match(result.stdout, /Lint, types and tests not run/);
+  config.baseline = 'missing-baseline.json';
+  save();
+  assert.equal(quick().status, 2);
+});
+
 test('CLI reports major advisory severity while retaining exit zero', context => {
   const { root, config, save } = fixture(context, {
     'src/loops.py': 'def aggregate(values: list[list[int]]) -> int:\n    total = 0\n    for row in values:\n        for value in row:\n            total += value\n    return total\n',

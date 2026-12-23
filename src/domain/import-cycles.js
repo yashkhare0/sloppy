@@ -1,6 +1,14 @@
 import { finding } from './findings.js';
 
-export function cycles(graph, ruleId = 'architecture/circular-import') {
+export function importCycles(graph, runtimeGraph) {
+  const runtime = cycles(runtimeGraph, 'architecture/circular-import');
+  const typeOnly = cycles(graph, 'architecture/type-import-cycle').filter(item =>
+    item.evidence.cycle.some((file, index, cycle) => index < cycle.length - 1
+      && !runtimeGraph.get(file)?.includes(cycle[index + 1])));
+  return [...runtime, ...typeOnly];
+}
+
+function cycles(graph, ruleId) {
   const state = new Map(), stack = [], findings = [], emitted = new Set();
   function visit(file) {
     if (state.get(file) === 2) return;

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import fs from 'node:fs';
 import { severityLevels } from '../domain/findings.js';
 import { sourceRole } from './source-scopes.js';
 
@@ -21,9 +22,16 @@ export const pythonConfigurationKeys = [
   'dependencyFile', 'uvExecutable', 'pipAuditExecutable', 'severities', 'extraPaths', 'clientBoundaries',
 ];
 
+function defaultInterpreter() {
+  if (process.platform !== 'darwin') return 'python';
+  const hasPython = (process.env.PATH ?? '').split(path.delimiter)
+    .some(directory => directory && fs.existsSync(path.join(directory, 'python')));
+  return hasPython ? 'python' : 'python3';
+}
+
 export function pythonDefaults() {
   return {
-    executable: 'python', ruffExecutable: 'ruff',
+    executable: defaultInterpreter(), ruffExecutable: 'ruff',
     ruffSelect: ['E4', 'E7', 'E9', 'F', 'B', 'I', 'N', 'ASYNC', 'ANN', 'BLE', 'PGH', 'RUF'],
     typeCheckingMode: 'strict', vultureExecutable: 'vulture',
     vultureMinConfidence: 60, maxActivityLines: 30, maxInlinePromptLines: 3,
@@ -40,6 +48,7 @@ export function pythonSourcePaths(files) {
 }
 
 export function normalizePythonChecks(config) {
+  if (config.python.executable === 'python') config.python.executable = defaultInterpreter();
   config.checks.pythonUnusedCode ??= Boolean(config.project?.python);
   config.checks.pythonCoverage ??= false;
   config.checks.pythonDependencyAudit ??= false;

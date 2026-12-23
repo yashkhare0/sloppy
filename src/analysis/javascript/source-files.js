@@ -1,4 +1,4 @@
-import { cycles } from '../../domain/import-cycles.js';
+import { importCycles } from '../../domain/import-cycles.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
@@ -72,10 +72,7 @@ export function analyzeTypescript(root, files, config, dependencyGraph) {
   }).filter(Boolean).sort((a, b) => b.directory.length - a.directory.length);
   const shared = { root, config, projects, clients, servers, graph, runtimeGraph, dependencyGraph, findings };
   for (const file of files) analyzeFile(file, shared);
-  findings.push(...cycles(runtimeGraph));
-  findings.push(...cycles(graph, 'architecture/type-import-cycle').filter(item =>
-    item.evidence.cycle.some((file, index, cycle) => index < cycle.length - 1
-      && !runtimeGraph.get(file)?.includes(cycle[index + 1]))));
+  findings.push(...importCycles(graph, runtimeGraph));
   findings.push(...unreachableModules(graph, config));
   for (const client of clients) inspectClientDependencies(client, shared);
 

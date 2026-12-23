@@ -38,9 +38,10 @@ class ImportRecord:
     module: str
     level: int
     line: int
+    type_only: bool
 
     def to_json(self) -> Mapping[str, object]:
-        return {'module': self.module, 'level': self.level, 'line': self.line}
+        return {'module': self.module, 'level': self.level, 'line': self.line, 'typeOnly': self.type_only}
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,10 +49,7 @@ class FromImportRecord(ImportRecord):
     names: list[str]
 
     def to_json(self) -> Mapping[str, object]:
-        return {
-            'module': self.module, 'level': self.level,
-            'names': self.names, 'line': self.line,
-        }
+        return {**ImportRecord.to_json(self), 'names': self.names}
 
 
 ImportEntry = ImportRecord | FromImportRecord

@@ -133,6 +133,21 @@ test('Python boundaries and cycles resolve relative and src imports', t => {
   assert.ok(findings.some(f => f.ruleId === 'architecture/import-boundary'));
   assert.ok(findings.some(f => f.ruleId === 'architecture/circular-import'));
 });
+test('Python type-only edges stay visible to ownership rules without blocking runtime cycles', t => {
+  const files = ['src/shared/a.py', 'src/features/b.py'];
+  const { root, config } = fixture(t, {
+    [files[0]]: 'from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import features.b\n',
+    [files[1]]: 'import shared.a\n',
+  });
+  const findings = analyzePython(root, files, config);
+  assert.ok(findings.some(f => f.ruleId === 'architecture/import-boundary' && f.blocksGate));
+  assert.ok(findings.some(f => f.ruleId === 'architecture/type-import-cycle' && !f.blocksGate));
+  assert.ok(!findings.some(f => f.ruleId === 'architecture/circular-import'));
+  fs.writeFileSync(path.join(root, files[0]), 'import typing\nif typing.TYPE_CHECKING:\n    import features.b\nelse:\n    import features.b\n');
+  const runtime = analyzePython(root, files, config);
+  assert.ok(runtime.some(f => f.ruleId === 'architecture/circular-import' && f.blocksGate));
+  assert.ok(!runtime.some(f => f.ruleId === 'architecture/type-import-cycle'));
+});
 test('configuration failures still produce an agent report', async t => {
   const { root } = fixture(t, { [CONFIG]: '{broken' });
   const report = await check(root, path.join(root, 'report'));
@@ -206,6 +221,8 @@ test('external audit configs leave repositories unchanged and emit repair eviden
   fs.writeFileSync(external, JSON.stringify(config));
   const report = await check(root, path.join(directory, 'report'), external);
   assert.equal(report.configFile, external);
+  assert.ok(report.findings.some(f => f.ruleId.startsWith('ruff/') && f.file === 'bad_name.py'),
+    JSON.stringify(report.findings.map(f => [f.ruleId, f.file])));
   assert.equal(fs.existsSync(path.join(root, CONFIG)), false);
   const plan = JSON.parse(fs.readFileSync(path.join(directory, 'report', 'repair-plan.json')));
   assert.ok(plan.tasks[0].sourceSha256);

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { CONFIG, defaults, load } from "../project/policies.js";
-import { check } from "../assessment/assess-project.js";
+import { check, quick } from "../assessment/assess-project.js";
 import { formatReportSummary, formatReportTags, validateReportMode } from '../assessment/reports.js';
 import { installHook } from "../git/repository-hooks.js";
 import { installDefaultHook, runDefaultHook } from "../git/commit-checks.js";
@@ -17,6 +17,7 @@ async function main() {
   } });
   const command = positionals[0];
   if (values.help || !command) {
+    console.log('sloppy quick [--root PATH] [FILE...]  (structure only; files relative to root)');
     console.log('sloppy init [--root PATH] [--hook]\nsloppy check [--root PATH] [--config PATH] [--out PATH] [--coverage-report PATH] [--python-dependency-audit] [--severity RULE=LEVEL (info|minor|major|critical)] [--mode default|critical|deep]\nsloppy baseline [--root PATH]\nsloppy hook [--root PATH]\nsloppy default-hook\nsloppy doctor\nsloppy dashboard [--root PATH] [--port PORT]'); return;
   }
   validateArguments(positionals, values, command);
@@ -24,6 +25,7 @@ async function main() {
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`Project directory does not exist: ${root}`);
   const output = path.resolve(root, values.out ?? '.sloppy');
   const handlers = {
+    quick: () => quickFeedback(root, positionals.slice(1)),
     init: () => initialize(root, values),
     check: () => assess(root, output, values, command),
     baseline: () => assess(root, output, values, command),
@@ -39,6 +41,23 @@ async function main() {
   if (!Object.hasOwn(handlers, command)) throw new Error(`Unknown command '${command}'`);
   await handlers[command]();
 }
+async function quickFeedback(root, files) {
+  const focus = files.map(file => path.relative(root, path.resolve(root, file)).split(path.sep).join('/'));
+  const report = await quick(root, focus);
+  const active = report.findings.filter(item => !item.baseline);
+  const blockers = active.filter(item => item.blocksGate);
+  const scope = files.length ? 'focused' : 'project';
+  console.log(`Structure only (${scope}): ${blockers.length} blocking, ${active.length - blockers.length} advisory. Lint, types and tests not run.`);
+  const items = blockers.length ? blockers : active;
+  for (const item of items.slice(0, 10)) {
+    const trace = item.evidence.cycle ?? item.evidence.chain;
+    console.log(`${item.file}:${item.line}:${item.column} ${item.ruleId} — ${item.message}. ${item.guidance}`);
+    if (trace) console.log(`  ${trace.join(' -> ')}`);
+  }
+  if (items.length > 10) console.log(`${items.length - 10} more. Run sloppy check --mode deep for the full report.`);
+  process.exitCode = report.complete ? (report.passed ? 0 : 1) : 2;
+}
+
 function initialize(root, values) {
     const file = path.join(root, CONFIG);
     if (fs.existsSync(file)) throw new Error(`${CONFIG} already exists; edit it instead of overwriting it`);
@@ -88,7 +107,7 @@ async function doctor(root) {
 main().catch(error => { console.error(`sloppy: ${error.message}`); process.exitCode = 2; });
 
 function validateArguments(positionals, values, command) {
-  if (positionals.length > 1) throw new Error('Unexpected positional arguments');
+  if (positionals.length > 1 && command !== 'quick') throw new Error('Unexpected positional arguments');
   const restrictions = [
     { option: '--hook', enabled: values.hook, commands: ['init'] },
     { option: '--out', enabled: values.out, commands: ['check', 'baseline'] },

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import fs from 'node:fs';
 import { run } from '../../runtime/processes.js';
 import { fileNaming } from '../../project/policies.js';
 import { finding } from '../../domain/findings.js';
@@ -15,5 +16,18 @@ export function pythonLint(root, files, config) {
       issues.push(...JSON.parse(result.stdout));
     }
   }
-  return issues.map(m => finding(`ruff/${m.code}`, { file: path.relative(root, m.filename).replaceAll('\\', '/'), line: m.location.row, column: m.location.column, message: m.message, guidance: m.fix?.message || `Correct ${m.code}; see ${m.url}.`, ...{ autoFix: m.fix?.applicability === 'safe', evidence: { endLine: m.end_location.row, endColumn: m.end_location.column, documentation: m.url, fix: m.fix } } }));
+  // Resolve both sides: /var aliases /private/var on macOS and Windows temp paths can use short names.
+  const directory = fs.realpathSync.native(root);
+  const relative = new Map();
+  for (const filename of new Set(issues.map(issue => issue.filename))) {
+    const physical = fs.realpathSync.native(path.resolve(root, filename));
+    relative.set(filename, path.relative(directory, physical).replaceAll('\\', '/'));
+  }
+  return issues.map(m => finding(`ruff/${m.code}`, {
+    file: relative.get(m.filename),
+    line: m.location.row, column: m.location.column, message: m.message,
+    guidance: m.fix?.message || `Correct ${m.code}; see ${m.url}.`,
+    autoFix: m.fix?.applicability === 'safe',
+    evidence: { endLine: m.end_location.row, endColumn: m.end_location.column, documentation: m.url, fix: m.fix },
+  }));
 }

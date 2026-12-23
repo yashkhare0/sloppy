@@ -12,6 +12,41 @@ import { pythonDependencyAudit } from '../analysis/python/dependency-audit.js';
 import { buildReport, gitRevision, validateReportMode, writeReport } from "./reports.js";
 import { assessOrganization } from '../project/organization.js';
 
+function sources(root, config) {
+  const files = discover(root, config.exclude).filter(f => matches(f, config.include));
+  const ts = files.filter(f => /\.(?:ts|tsx|mts|cts)$/.test(f));
+  const py = files.filter(f => f.endsWith('.py'));
+  const js = files.filter(f => /\.(?:js|jsx|mjs|cjs)$/.test(f));
+  return { files, ts, py, js, scriptFiles: [...ts, ...js] };
+}
+
+async function structure(root, config, selection, engine, dependencyGraph) {
+  const { files, scriptFiles, py } = selection;
+  await engine('organization', Boolean(config.organization), files.length > 0, () => assessOrganization(files, config));
+  await engine('typescript-structure', true, scriptFiles.length > 0, () => analyzeTypescript(root, scriptFiles, config, dependencyGraph));
+  await engine('python-structure', true, py.length > 0, () => analyzePython(root, py, config));
+}
+
+export async function quick(root, focus) {
+  const config = load(root);
+  const selection = sources(root, config);
+  const { files } = selection;
+  if (!files.length) throw new Error('No matching source files; review include/exclude patterns.');
+  const selected = new Set(focus);
+  for (const file of selected) {
+    if (!files.includes(file)) throw new Error(`Not a selected source file: ${file}`);
+  }
+  const findings = [], checks = [];
+  await structure(root, config, selection, (name, enabled, applicable, action) => {
+    if (enabled && applicable) recordEngineResult(name, action(), checks, findings);
+  });
+  // Filter after graph analysis: the first file in a cycle can be outside the requested files.
+  const relevant = findings.filter(item => !selected.size || selected.has(item.file) || selected.has(item.evidence.target)
+    || item.evidence.cycle?.some(file => selected.has(file))
+    || item.evidence.chain?.some(file => selected.has(file)));
+  return buildReport(root, { config, files, checks, findings: relevant, mode: 'deep' });
+}
+
 export async function check(root, output, configPath, overrides = {}) {
   const { mode = 'default', ...checkOverrides } = overrides;
   validateReportMode(mode);
@@ -28,12 +63,9 @@ export async function check(root, output, configPath, overrides = {}) {
     writeReport(report, output);
     return report;
   }
-  const files = discover(root, config.exclude).filter(f => matches(f, config.include));
-  const ts = files.filter(f => /\.(?:ts|tsx|mts|cts)$/.test(f));
-  const py = files.filter(f => f.endsWith('.py'));
-  const js = files.filter(f => /\.(?:js|jsx|mjs|cjs)$/.test(f));
+  const selection = sources(root, config);
+  const { files, ts, py, js, scriptFiles } = selection;
   const findings = [], checks = [];
-  const scriptFiles = [...ts, ...js];
   const dependencyGraph = { version: 1, scope: 'JavaScript and TypeScript static imports; excludes external packages', nodes: scriptFiles, edges: [], unresolved: [] };
   function checkpoint(name, partial = []) {
     dependencyGraph.nodes = [...new Set([...scriptFiles, ...dependencyGraph.edges.map(e => e.target)])].sort();
@@ -54,9 +86,7 @@ export async function check(root, output, configPath, overrides = {}) {
       recordEngineResult(name, outcome, checks, findings);
     } catch (error) { if (error.findings) findings.push(...error.findings); checks.push({ name, status: 'failed', detail: error.message }); }
   }
-  await engine('organization', Boolean(config.organization), files.length > 0, () => assessOrganization(files, config));
-  await engine('typescript-structure', true, scriptFiles.length > 0, () => analyzeTypescript(root, scriptFiles, config, dependencyGraph));
-  await engine('python-structure', true, py.length > 0, () => analyzePython(root, py, config));
+  await structure(root, config, selection, engine, dependencyGraph);
   await engine('python-unused-code', config.checks.pythonUnusedCode, py.length > 0, () => unusedPython(root, py, config));
   await engine('python-coverage', config.checks.pythonCoverage, py.length > 0, () => pythonCoverage(root, py, config));
   await engine('python-dependency-audit', config.checks.pythonDependencyAudit, py.length > 0 || config.project.python, () => pythonDependencyAudit(root, config));
