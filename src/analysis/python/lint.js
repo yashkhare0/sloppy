@@ -16,10 +16,15 @@ export function pythonLint(root, files, config) {
       issues.push(...JSON.parse(result.stdout));
     }
   }
-  // Ruff reports absolute paths from its physical working directory, e.g. /private/var on macOS.
+  // Resolve both sides: /var aliases /private/var on macOS and Windows temp paths can use short names.
   const directory = fs.realpathSync.native(root);
+  const relative = new Map();
+  for (const filename of new Set(issues.map(issue => issue.filename))) {
+    const physical = fs.realpathSync.native(path.resolve(root, filename));
+    relative.set(filename, path.relative(directory, physical).replaceAll('\\', '/'));
+  }
   return issues.map(m => finding(`ruff/${m.code}`, {
-    file: path.relative(directory, m.filename).replaceAll('\\', '/'),
+    file: relative.get(m.filename),
     line: m.location.row, column: m.location.column, message: m.message,
     guidance: m.fix?.message || `Correct ${m.code}; see ${m.url}.`,
     autoFix: m.fix?.applicability === 'safe',

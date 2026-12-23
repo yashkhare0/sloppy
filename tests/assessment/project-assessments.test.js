@@ -221,6 +221,8 @@ test('external audit configs leave repositories unchanged and emit repair eviden
   fs.writeFileSync(external, JSON.stringify(config));
   const report = await check(root, path.join(directory, 'report'), external);
   assert.equal(report.configFile, external);
+  assert.ok(report.findings.some(f => f.ruleId.startsWith('ruff/') && f.file === 'bad_name.py'),
+    JSON.stringify(report.findings.map(f => [f.ruleId, f.file])));
   assert.equal(fs.existsSync(path.join(root, CONFIG)), false);
   const plan = JSON.parse(fs.readFileSync(path.join(directory, 'report', 'repair-plan.json')));
   assert.ok(plan.tasks[0].sourceSha256);
