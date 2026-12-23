@@ -38,6 +38,7 @@ class Order(BaseModel):
 
 class Runtime:
     def __init__(self, ident: str, units: int):
+        """Store the order."""
         self._ident = ident
         self.units = units
 
@@ -51,7 +52,19 @@ class Scaled:
         self.ident = ident
         self.units = units * 100
 
+@dataclass
+class Normalized:
+    ident: str
+    units: int
+
+    def __post_init__(self):
+        self.ident = self.ident.lower()
+
+def normalize_later(row: Order):
+    return Normalized(ident=row.ident, units=row.units)
+
 def to_runtime(raw):
+    """Convert an order."""
     row = Order.model_validate(raw)
     return Runtime(ident=row.ident, units=row.units)
 
@@ -91,7 +104,7 @@ class Record:
 def to_record(req: Request) -> Record:
     return Record(label=req.label, ident=req.ident)
 `,
-    'workers.py': 'def publish(value):\n    print(value)\n\ndef _send(value):\n    return publish(value)\n',
+    'workers.py': 'def publish(value):\n    print(value)\n\ndef _send(value):\n    """Send a value."""\n    return publish(value)\n',
     'adapters.py': `def _number(value):
     return int(value)
 

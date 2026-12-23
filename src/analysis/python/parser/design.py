@@ -46,15 +46,19 @@ def _direct_model(node: ast.ClassDef) -> bool:
 
 
 def _record_fields(node: ast.ClassDef) -> dict[str, str]:
+    methods = {item.name: item for item in node.body if isinstance(item, ast.FunctionDef)}
+    if methods.keys() & {'__new__', '__setattr__', '__post_init__'}:
+        return {}
     names = (ast.unparse(d.func if isinstance(d, ast.Call) else d) for d in node.decorator_list)
-    if any(name in ('dataclass', 'dataclasses.dataclass') for name in names):
-        return _fields(node)
+    if tuple(names) in (('dataclass',), ('dataclasses.dataclass',)):
+        return {} if '__init__' in methods else _fields(node)
     if node.decorator_list:
         return {}
-    for method in node.body:
-        if isinstance(method, ast.FunctionDef) and method.name == '__init__':
-            return _assigned_fields(method)
-    return {}
+    return _assigned_fields(methods['__init__']) if '__init__' in methods else {}
+
+
+def _statements(node: ast.FunctionDef) -> list[ast.stmt]:
+    return node.body[1:] if ast.get_docstring(node, clean=False) is not None else node.body
 
 
 def _assigned_fields(init: ast.FunctionDef) -> dict[str, str]:
@@ -62,11 +66,12 @@ def _assigned_fields(init: ast.FunctionDef) -> dict[str, str]:
     if any((init.decorator_list, args.vararg, args.kwarg, args.posonlyargs)) or not args.args:
         return {}
     params = [*args.args[1:], *args.kwonlyargs]
-    if len(init.body) != len(params):
+    body = _statements(init)
+    if len(body) != len(params):
         return {}
     receiver = args.args[0].arg
     fields: dict[str, str] = {}
-    for stmt, param in zip(init.body, params, strict=True):
+    for stmt, param in zip(body, params, strict=True):
         name = param.arg
         if not param.annotation or ast.unparse(stmt) not in (f'{receiver}.{name} = {name}', f'{receiver}._{name} = {name}'):
             return {}
@@ -78,15 +83,16 @@ def _direct_returns(tree: ast.Module) -> Iterator[tuple[ast.FunctionDef, ast.Cal
     for node in tree.body:
         if not isinstance(node, ast.FunctionDef) or node.decorator_list:
             continue
-        if len(node.body) > 2 or not isinstance(node.body[-1], ast.Return):
+        body = _statements(node)
+        if not 1 <= len(body) <= 2 or not isinstance(body[-1], ast.Return):
             continue
-        call = node.body[-1].value
+        call = body[-1].value
         if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
             yield node, call, call.func.id
 
 
 def _forwarder(node: ast.FunctionDef, call: ast.Call, target: str) -> bool:
-    if len(node.body) != 1:
+    if len(_statements(node)) != 1:
         return False
     args = node.args
     if not node.name.startswith('_') or target == node.name or not args.args or call.keywords:
@@ -116,7 +122,7 @@ def _copies_model(node: ast.FunctionDef, call: ast.Call, fields: dict[str, str],
 
 def _model_source(node: ast.FunctionDef, call: ast.Call) -> tuple[str, str] | None:
     param = node.args.args[0]
-    match node.body:
+    match _statements(node):
         case [ast.Assign(targets=[ast.Name(id=alias)], value=validation), _]:
             reference = alias
         case [_] if call.keywords and isinstance(call.keywords[0].value, ast.Attribute):
