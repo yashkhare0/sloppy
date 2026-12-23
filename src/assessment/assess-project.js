@@ -73,6 +73,7 @@ export async function check(root, output, configPath, overrides = {}) {
       checks: [...checks, { name, status: 'failed', detail: 'Assessment interrupted before this engine completed; rerun required.' }],
       findings: [...findings, ...partial], revision, mode });
     report.dependencyGraph = dependencyGraph;
+    report.checkpoint = true;
     if (configPath) report.configFile = configPath;
     writeReport(report, output);
   }

@@ -15,6 +15,7 @@ export function registerReport(root, reportFile, directory = catalogDirectory())
   directory = path.resolve(directory);
   fs.mkdirSync(directory, { recursive: true });
   const { stat, json, report } = captureReport(reportFile);
+  if (report.checkpoint) return;
   if (report.root !== root) throw new Error('Report root does not match its catalog entry.');
   const id = projectId(root);
   const generation = crypto.randomBytes(16).toString('hex');

@@ -186,7 +186,7 @@ test('namespace and parameterized suites retain test metrics without inflating t
 test('reports distinguish source work from tests and tooling without dropping their blockers', context => {
   const { root, config } = fixture(context, { 'source.ts': 'export const value = 1;' });
   const item = (file, ruleId) => ({ file, ruleId, line: 1, column: 1, severity: 'error', level: 'major', kind: 'policy', confidence: 'high', blocksGate: true, fingerprint: `${file}:${ruleId}` });
-  const report = buildReport(root, { config, files: ['source.ts', 'tests/owner.test.ts', '.agents/skills/tool/script.py'], checks: [], findings: [
+  const report = buildReport(root, { config, mode: 'deep', files: ['source.ts', 'tests/owner.test.ts', '.agents/skills/tool/script.py'], checks: [], findings: [
     item('source.ts', 'structure/function'), item('tests/owner.test.ts', 'structure/function'),
     item('tests/owner.test.ts', 'structure/complexity'), item('.agents/skills/tool/script.py', 'structure/function'),
   ] });
