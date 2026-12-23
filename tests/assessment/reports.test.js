@@ -152,7 +152,8 @@ test('rule groups preserve outside-scope tags and indicate truncated lists', con
 
 test('the brief limits distinct repairs and keeps repetitive, external and baseline findings in perspective', context => {
   const flood = Array.from({ length: 500 }, (_, i) => issue('structure/function', 'major', `tests/${i}.ts`));
-  const problem = issue('architecture/import-boundary', 'major', 'src/case.ts');
+  const folder = 'nested/'.repeat(20);
+  const problem = issue('architecture/import-boundary', 'major', folder + 'src/case.ts');
   problem.message = 'unused\n'.repeat(400);
   problem.guidance = 'Keep rules in the domain.';
   const { report, output } = fixture(context, [
@@ -162,6 +163,7 @@ test('the brief limits distinct repairs and keeps repetitive, external and basel
   writeReport(report, output);
   const markdown = fs.readFileSync(path.join(output, 'report.md'), 'utf8');
   assert.equal(report.summary.gateErrors, 503);
+  assert.ok(markdown.includes(folder + 'src/case.ts:1:1'));
   assert.match(markdown, /ruff\/F821.*\n.*src\/case.ts:1:1.*Keep rules in the domain/);
   assert.match(markdown, /499 similar/);
   assert.match(markdown, /Other blocking groups omitted: 1/);
@@ -176,6 +178,8 @@ test('partial results lead with setup failures, not premature edits', context =>
   writeReport(report, output);
   const text = fs.readFileSync(path.join(output, 'report.md'), 'utf8');
   assert.match(text, /Failed: python-types: Missing package/);
+  assert.match(text, /Full errors: report\.json/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(output, 'report.json'))).checks[0].detail, 'Missing package\n'.repeat(500));
   assert.doesNotMatch(text, /structure\/file/);
   assert.ok(text.length < 900);
 });

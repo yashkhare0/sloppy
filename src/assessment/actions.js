@@ -33,7 +33,7 @@ function blockers(findings) {
 }
 
 function example({ first: item, count }) {
-  const location = brief(item.file, 110) + ':' + item.line + ':' + (item.column ?? 1);
+  const location = item.file.replace(/[\p{Cc}\p{Cf}]/gu, '?') + ':' + item.line + ':' + (item.column ?? 1);
   const repeat = count > 1 ? ` (+${count - 1} similar)` : '';
   const trace = item.evidence?.cycle ?? item.evidence?.chain;
   const context = Array.isArray(trace) ? brief(trace.join(' -> '), 200) : brief(item.message);
@@ -47,7 +47,7 @@ export function nextSteps(report) {
   if (!report.complete) {
     const failures = report.checks.filter(check => check.status === 'failed');
     return [
-      'Counts may be partial. Resolve failed checks first, then rerun before editing reported code.',
+      'Counts may be partial. Resolve failed checks first, then rerun. Full errors: report.json → checks[].detail.',
       ...failures.slice(0, 3).map(check => `Failed: ${brief(check.name, 60)}: ${brief(check.detail, 220)}`),
       ...(failures.length > 3 ? [`Plus ${failures.length - 3} other failed checks.`] : []),
     ];
