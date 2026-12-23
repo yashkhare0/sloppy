@@ -6,6 +6,7 @@ import path from 'node:path';
 import { defaults, load, CONFIG } from '../../src/project/policies.js';
 import { check } from '../../src/assessment/assess-project.js';
 import { pythonTypes } from '../../src/analysis/python/type-checking.js';
+import { analyzePython } from '../../src/analysis/python/source.js';
 import { run } from '../../src/runtime/processes.js';
 
 function fixture(t, sources) {
@@ -27,6 +28,65 @@ const tsconfig = JSON.stringify({ compilerOptions: {
 }, include: ['src'] });
 const cli = path.resolve('src/cli/main.js');
 
+test('validated copies need the same source, matching fields and a passive target', t => {
+  const { root, config } = fixture(t, { 'orders.py': `from dataclasses import dataclass
+from pydantic import BaseModel
+
+class Order(BaseModel):
+    ident: str
+    units: int
+
+class Runtime:
+    def __init__(self, ident: str, units: int):
+        """Store the order."""
+        self._ident = ident
+        self.units = units
+
+@dataclass
+class Snapshot:
+    ident: str
+    units: int
+
+class Scaled:
+    def __init__(self, ident: str, units: int):
+        self.ident = ident
+        self.units = units * 100
+
+@dataclass
+class Normalized:
+    ident: str
+    units: int
+
+    def __post_init__(self):
+        self.ident = self.ident.lower()
+
+def normalize_later(row: Order):
+    return Normalized(ident=row.ident, units=row.units)
+
+def to_runtime(raw):
+    """Convert an order."""
+    row = Order.model_validate(raw)
+    return Runtime(ident=row.ident, units=row.units)
+
+def repeated(raw):
+    return Snapshot(ident=Order.model_validate(raw).ident, units=Order.model_validate(raw).units)
+
+def different(raw):
+    row = Order.model_validate(raw)
+    return Scaled(ident=row.ident, units=row.units)
+
+def normalize(raw):
+    row = Order.model_validate(raw)
+    return Snapshot(ident=row.ident.strip(), units=row.units)
+
+def mixed(raw):
+    return Snapshot(ident=Order.model_validate(raw).ident, units=Order.model_validate(other).units)
+` });
+  const copies = analyzePython(root, ['orders.py'], config).filter(f => f.ruleId === 'maintainability/mirrored-model');
+  assert.deepEqual(copies.map(f => f.message.split(' ')[0]), ['to_runtime', 'repeated']);
+  assert.ok(copies.every(f => !f.blocksGate && f.confidence === 'low' && !f.autoFix));
+});
+
 test('a focused quick pass distinguishes exact model copies from real transformations', t => {
   const { root, save } = fixture(t, {
     'models.py': `from dataclasses import dataclass
@@ -44,7 +104,7 @@ class Record:
 def to_record(req: Request) -> Record:
     return Record(label=req.label, ident=req.ident)
 `,
-    'workers.py': 'def publish(value):\n    print(value)\n\ndef _send(value):\n    return publish(value)\n',
+    'workers.py': 'def publish(value):\n    print(value)\n\ndef _send(value):\n    """Send a value."""\n    return publish(value)\n',
     'adapters.py': `def _number(value):
     return int(value)
 
