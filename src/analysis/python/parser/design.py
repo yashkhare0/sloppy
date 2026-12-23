@@ -8,7 +8,7 @@ from analysis.python.parser.protocol import CodeHealthIssue, SourceLocation
 def design_candidates(tree: ast.Module) -> list[CodeHealthIssue]:
     classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
     models = {node.name: _fields(node) for node in classes if _direct_model(node)}
-    records = {node.name: _fields(node) for node in classes if _plain_dataclass(node)}
+    records = {node.name: _record_fields(node) for node in classes if not node.bases} if models else {}
     functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
     issues: list[CodeHealthIssue] = []
     for node, call, target in _direct_returns(tree):
@@ -22,7 +22,7 @@ def design_candidates(tree: ast.Module) -> list[CodeHealthIssue]:
             issues.append(_candidate(
                 node, 'maintainability/mirrored-model',
                 f'{node.name} copies all declared fields into {target} with identical annotations',
-                'Reuse the validated model unless consumers need a distinct contract. For repr alone use Field(repr=False).',
+                'Validate once and return the Pydantic model directly unless consumers need a distinct contract. For repr alone use Field(repr=False).',
             ))
     return issues
 
@@ -45,23 +45,49 @@ def _direct_model(node: ast.ClassDef) -> bool:
     return len(node.bases) == 1 and ast.unparse(node.bases[0]) in ('BaseModel', 'pydantic.BaseModel')
 
 
-def _plain_dataclass(node: ast.ClassDef) -> bool:
+def _record_fields(node: ast.ClassDef) -> dict[str, str]:
     names = (ast.unparse(d.func if isinstance(d, ast.Call) else d) for d in node.decorator_list)
-    return not node.bases and any(name in ('dataclass', 'dataclasses.dataclass') for name in names)
+    if any(name in ('dataclass', 'dataclasses.dataclass') for name in names):
+        return _fields(node)
+    if node.decorator_list:
+        return {}
+    for method in node.body:
+        if isinstance(method, ast.FunctionDef) and method.name == '__init__':
+            return _assigned_fields(method)
+    return {}
+
+
+def _assigned_fields(init: ast.FunctionDef) -> dict[str, str]:
+    args = init.args
+    if any((init.decorator_list, args.vararg, args.kwarg, args.posonlyargs)) or not args.args:
+        return {}
+    params = [*args.args[1:], *args.kwonlyargs]
+    if len(init.body) != len(params):
+        return {}
+    receiver = args.args[0].arg
+    fields: dict[str, str] = {}
+    for stmt, param in zip(init.body, params, strict=True):
+        name = param.arg
+        if not param.annotation or ast.unparse(stmt) not in (f'{receiver}.{name} = {name}', f'{receiver}._{name} = {name}'):
+            return {}
+        fields[name] = ast.unparse(param.annotation)
+    return fields
 
 
 def _direct_returns(tree: ast.Module) -> Iterator[tuple[ast.FunctionDef, ast.Call, str]]:
     for node in tree.body:
         if not isinstance(node, ast.FunctionDef) or node.decorator_list:
             continue
-        if len(node.body) != 1 or not isinstance(node.body[0], ast.Return):
+        if len(node.body) > 2 or not isinstance(node.body[-1], ast.Return):
             continue
-        call = node.body[0].value
+        call = node.body[-1].value
         if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
             yield node, call, call.func.id
 
 
 def _forwarder(node: ast.FunctionDef, call: ast.Call, target: str) -> bool:
+    if len(node.body) != 1:
+        return False
     args = node.args
     if not node.name.startswith('_') or target == node.name or not args.args or call.keywords:
         return False
@@ -77,9 +103,32 @@ def _copies_model(node: ast.FunctionDef, call: ast.Call, fields: dict[str, str],
                   models: dict[str, dict[str, str]]) -> bool:
     if len(fields) < 2 or len(node.args.args) != 1 or call.args:
         return False
-    source = node.args.args[0]
-    if not isinstance(source.annotation, ast.Name) or models.get(source.annotation.id) != fields:
+    source = _model_source(node, call)
+    if not source:
+        return False
+    model, reference = source
+    if models.get(model) != fields:
         return False
     return {item.arg: ast.unparse(item.value) for item in call.keywords} == {
-        name: f'{source.arg}.{name}' for name in fields
+        name: f'{reference}.{name}' for name in fields
     }
+
+
+def _model_source(node: ast.FunctionDef, call: ast.Call) -> tuple[str, str] | None:
+    param = node.args.args[0]
+    match node.body:
+        case [ast.Assign(targets=[ast.Name(id=alias)], value=validation), _]:
+            reference = alias
+        case [_] if call.keywords and isinstance(call.keywords[0].value, ast.Attribute):
+            validation = call.keywords[0].value.value
+            if isinstance(validation, ast.Name) and isinstance(param.annotation, ast.Name):
+                return param.annotation.id, param.arg
+            reference = ast.unparse(validation)
+        case _:
+            return None
+    match validation:
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=model), attr='model_validate'),
+                      args=[ast.Name(id=argument)], keywords=[]) if argument == param.arg:
+            return model, reference
+        case _:
+            return None

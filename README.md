@@ -42,7 +42,7 @@ Run `sloppy quick src/orders.py` from the configured project root. Add more sour
 
 This command leaves saved reports and the dashboard alone. Run the project's lint, type checks and behavior tests separately. Use `sloppy check` for the full assessment.
 
-When a file is named and the gate passes, quick can show one optional design check. In Python it looks for private functions that pass parameters straight through to another function in the same file, and simple functions that copy identically typed fields from a local Pydantic model to a local dataclass. A distinct consumer contract can justify either pattern. These checks use syntax, do not resolve aliases across files and never trigger automatic edits.
+When a file is named and the gate passes, quick can show one optional design check. Python checks include private functions forwarding arguments unchanged and functions that copy every field of a local Pydantic model into a dataclass or a simple typed constructor. Sloppy recognizes a typed parameter, a local `model_validate()` result and repeated validation of the same input. Different contracts can justify separate models. These checks use syntax within one file and never trigger automatic edits.
 
 ## Project dashboard
 
