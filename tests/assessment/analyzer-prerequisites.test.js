@@ -27,6 +27,73 @@ const tsconfig = JSON.stringify({ compilerOptions: {
 }, include: ['src'] });
 const cli = path.resolve('src/cli/main.js');
 
+test('a focused quick pass distinguishes exact model copies from real transformations', t => {
+  const { root, save } = fixture(t, {
+    'models.py': `from dataclasses import dataclass
+from pydantic import BaseModel
+
+class Request(BaseModel):
+    ident: int
+    label: str
+
+@dataclass(frozen=True)
+class Record:
+    ident: int
+    label: str
+
+def to_record(req: Request) -> Record:
+    return Record(label=req.label, ident=req.ident)
+`,
+    'workers.py': 'def publish(value):\n    print(value)\n\ndef _send(value):\n    return publish(value)\n',
+    'adapters.py': `def _number(value):
+    return int(value)
+
+def publish(value):
+    print(value)
+
+def _normalize(value):
+    return publish(value.strip())
+
+@register
+def _handler(value):
+    return publish(value)
+`,
+  });
+  save();
+  const quick = (...args) => run(process.execPath, [cli, 'quick', ...args], root);
+  const result = quick('models.py');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Optional design check: .*mirrored-model.*to_record/);
+  assert.doesNotMatch(result.stdout, /pass-through-wrapper/);
+  assert.match(quick('workers.py').stdout, /pass-through-wrapper/);
+  assert.doesNotMatch(quick('adapters.py').stdout, /pass-through-wrapper/);
+  assert.doesNotMatch(quick().stdout, /Optional design check/);
+  const model = path.join(root, 'models.py');
+  fs.writeFileSync(model, fs.readFileSync(model, 'utf8').replace('label=req.label', 'label=req.label.strip()'));
+  assert.doesNotMatch(quick('models.py').stdout, /mirrored-model/);
+});
+
+test('new workspace configs separate product, API and worker sources from downloaded repositories', t => {
+  const { root, config, save } = fixture(t, {
+    'apps/api/pyproject.toml': '', 'apps/worker/pyproject.toml': '', 'packages/py/product/pyproject.toml': '',
+    'apps/api/src/api/route.py': 'import worker.start\n',
+    'apps/worker/src/worker/start.py': 'import product.policy\n',
+    'packages/py/product/src/product/policy.py': 'import api.route\n',
+    'packages/py/cli/src/cli/start.py': 'import worker.start\n',
+    '.mistral/repositories/catalog/package.json': '{malformed',
+    '.mistral/repositories/catalog/tsconfig.json': '{}',
+    '.mistral/runtime/session/pyproject.toml': '',
+  });
+  assert.equal(config.project.typescript, false);
+  assert.deepEqual(config.python.extraPaths, ['apps/api/src', 'apps/worker/src', 'packages/py/product/src', 'src']);
+  save();
+  const result = run(process.execPath, [cli, 'quick'], root);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /packages\/py\/product\/src\/product\/policy.py:1:1 architecture\/import-boundary:/);
+  assert.doesNotMatch(result.stdout, /similar/);
+  assert.match(result.stdout, /architecture\/circular-import/);
+});
+
 test('workspace imports enforce ownership and cycles across nested Python roots', async t => {
   const product = 'packages/product/src/product/model.py';
   const api = 'apps/api/src/api/route.py';

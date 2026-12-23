@@ -2,6 +2,7 @@
 import ast
 from typing import cast
 
+from analysis.python.parser.design import design_candidates
 from analysis.python.parser.protocol import CodeHealthIssue, SourceLocation
 
 
@@ -23,7 +24,7 @@ def unreachable_statements(statements: list[ast.stmt]) -> list[CodeHealthIssue]:
 
 
 def code_health(tree: ast.Module) -> list[CodeHealthIssue]:
-    result: list[CodeHealthIssue] = []
+    result = design_candidates(tree)
     bodies: dict[str, int] = {}
     for node in ast.walk(tree):
         result.extend(_unreachable_in_node(node))

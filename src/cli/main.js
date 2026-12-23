@@ -49,7 +49,7 @@ async function quickFeedback(root, files) {
   const blockers = active.filter(item => item.blocksGate);
   const scope = files.length ? 'focused' : 'project';
   console.log(`Structure only (${scope}): ${blockers.length} blocking, ${active.length - blockers.length} advisory. Lint, types and tests not run.`);
-  console.log(nextSteps(report).join('\n'));
+  console.log(nextSteps(report, { focused: files.length > 0 }).join('\n'));
   process.exitCode = report.complete ? (report.passed ? 0 : 1) : 2;
 }
 
