@@ -310,7 +310,7 @@ test('legacy reports keep unavailable category analytics distinct from zero find
   assert.equal(invalidGroups.summary.groups, null);
 });
 
-test('report publication registers custom output without changing deterministic report content', context => {
+test('report publication keeps checkpoints local and publishes terminal failures', async context => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sloppy-publication-'));
   const previous = process.env.SLOPPY_HOME;
   process.env.SLOPPY_HOME = path.join(root, 'storage');
@@ -322,6 +322,14 @@ test('report publication registers custom output without changing deterministic 
   const report = buildReport(root, { config: { project: {} }, files: ['main.js'], checks: [], findings: [] });
   const original = JSON.stringify(report);
   const output = path.join(root, 'custom-output');
+  const incomplete = buildReport(root, { config: { project: {} }, files: ['main.js'],
+    checks: [{ name: 'lint', status: 'failed', detail: 'Unavailable' }], findings: [] });
+  writeReport({ ...incomplete, checkpoint: true }, output);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(output, 'report.json'))).complete, false);
+  await discoverReports(root);
+  assert.deepEqual(catalogEntries(), []);
+  writeReport(incomplete, output);
+  assert.equal((await readReport(catalogEntries()[0])).report.complete, false);
   writeReport(report, output);
   assert.equal(JSON.stringify(report), original);
   assert.deepEqual(catalogEntries().map(entry => entry.reportFile), [path.join(output, 'report.json')]);

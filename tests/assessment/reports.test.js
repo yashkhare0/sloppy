@@ -86,7 +86,7 @@ test('report modes filter details but retain complete assessment totals', contex
   assert.equal(deepReport.summary.hiddenFindings, 0);
 });
 
-test('major advisory findings count in severity totals without failing the gate', context => {
+test('a passing default report stops instead of assigning advisory edits', context => {
   const { report, output } = fixture(context, [issue('python/nested-loop', 'major')]);
   assert.equal(formatReportSummary(report), 'PASS: 1 finding; 0 critical, 1 major, 0 minor, 0 info.');
   assert.equal(report.passed, true);
@@ -94,9 +94,10 @@ test('major advisory findings count in severity totals without failing the gate'
   assert.equal(formatReportTags(report), 'Tags: [review] 1; [blocking] 0, [advisory] 1.');
   writeReport(report, output);
   const markdown = fs.readFileSync(path.join(output, 'report.md'), 'utf8');
-  assert.match(markdown, /## Critical\n\nNone\./);
-  assert.match(markdown, /\[review\] \[advisory\]/);
-  assert.match(markdown, /## Info\n\nNone\./);
+  assert.match(markdown, /No blocking fixes/);
+  assert.doesNotMatch(markdown, /## Files to inspect|nested-loop|None\./);
+  assert.ok(markdown.length < 650);
+  assert.equal(report.findings[0].ruleId, 'python/nested-loop');
 });
 
 test('baseline findings stay out of active severity totals and retain their evidence', context => {
@@ -129,7 +130,7 @@ test('incomplete assessments keep partial counts and failed checks visible', con
 });
 
 test('critical review findings appear once and keep their blocking tag', context => {
-  const { report, output } = fixture(context, [issue('python/nested-loop', 'critical')]);
+  const { report, output } = fixture(context, [issue('python/nested-loop', 'critical')], { mode: 'deep' });
   assert.equal(report.passed, false);
   assert.equal(report.summary.gateErrors, 1);
   writeReport(report, output);
@@ -141,12 +142,54 @@ test('critical review findings appear once and keep their blocking tag', context
 test('rule groups preserve outside-scope tags and indicate truncated lists', context => {
   const findings = [issue('eslint/no-debugger', 'major'), issue('eslint/no-debugger', 'major', '../external.ts'),
     ...Array.from({ length: 5 }, (_, index) => issue(`structure/metric-${index}`, 'major'))];
-  const { report, output } = fixture(context, findings);
+  const { report, output } = fixture(context, findings, { mode: 'deep' });
   writeReport(report, output);
   const markdown = fs.readFileSync(path.join(output, 'report.md'), 'utf8');
   assert.match(markdown, /`eslint\/no-debugger` \[diagnostic\] \[blocking\]: 1 finding/);
   assert.match(markdown, /`eslint\/no-debugger` \[diagnostic\] \[blocking\] \[outside-scope\]: 1 finding/);
   assert.match(markdown, /1 more rule group in report.json/);
+});
+
+test('the brief limits distinct repairs and keeps repetitive, external and baseline findings in perspective', context => {
+  const flood = Array.from({ length: 500 }, (_, i) => issue('structure/function', 'major', `tests/${i}.ts`));
+  const folder = 'nested/'.repeat(20);
+  const problem = issue('architecture/import-boundary', 'major', folder + 'src/case.ts');
+  problem.message = 'unused\n'.repeat(400);
+  problem.guidance = 'Keep rules in the domain.';
+  const { report, output } = fixture(context, [
+    ...flood, problem, issue('eslint/error', 'major', '../vendor.ts'),
+    issue('python/raw-dict-return', 'minor'), issue('ruff/F821', 'critical'),
+  ]);
+  writeReport(report, output);
+  const markdown = fs.readFileSync(path.join(output, 'report.md'), 'utf8');
+  assert.equal(report.summary.gateErrors, 503);
+  assert.ok(markdown.includes(folder + 'src/case.ts:1:1'));
+  assert.match(markdown, /ruff\/F821.*\n.*src\/case.ts:1:1.*Keep rules in the domain/);
+  assert.match(markdown, /499 similar/);
+  assert.match(markdown, /Other blocking groups omitted: 1/);
+  assert.doesNotMatch(markdown, /vendor.ts|raw-dict-return/);
+  assert.ok(markdown.length < 1500);
+});
+
+test('partial results lead with setup failures, not premature edits', context => {
+  const { report, output } = fixture(context, [issue('structure/file', 'major')], {
+    checks: [{ name: 'python-types', status: 'failed', detail: 'Missing package\n'.repeat(500) }],
+  });
+  writeReport(report, output);
+  const text = fs.readFileSync(path.join(output, 'report.md'), 'utf8');
+  assert.match(text, /Failed: python-types: Missing package/);
+  assert.match(text, /Full errors: report\.json/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(output, 'report.json'))).checks[0].detail, 'Missing package\n'.repeat(500));
+  assert.doesNotMatch(text, /structure\/file/);
+  assert.ok(text.length < 900);
+});
+
+test('filtered blockers never turn into a clean handoff', context => {
+  const { report, output } = fixture(context, [issue('structure/file', 'major')], { mode: 'critical' });
+  writeReport(report, output);
+  const text = fs.readFileSync(path.join(output, 'report.md'), 'utf8');
+  assert.match(text, /1 blocking finding.*hidden by mode/);
+  assert.doesNotMatch(text, /No blocking fixes/);
 });
 
 test('large severity totals are readable and the example matches the renderer', context => {

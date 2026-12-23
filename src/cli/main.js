@@ -4,6 +4,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { CONFIG, defaults, load } from "../project/policies.js";
 import { check, quick } from "../assessment/assess-project.js";
+import { nextSteps } from '../assessment/actions.js';
 import { formatReportSummary, formatReportTags, validateReportMode } from '../assessment/reports.js';
 import { installHook } from "../git/repository-hooks.js";
 import { installDefaultHook, runDefaultHook } from "../git/commit-checks.js";
@@ -48,13 +49,7 @@ async function quickFeedback(root, files) {
   const blockers = active.filter(item => item.blocksGate);
   const scope = files.length ? 'focused' : 'project';
   console.log(`Structure only (${scope}): ${blockers.length} blocking, ${active.length - blockers.length} advisory. Lint, types and tests not run.`);
-  const items = blockers.length ? blockers : active;
-  for (const item of items.slice(0, 10)) {
-    const trace = item.evidence.cycle ?? item.evidence.chain;
-    console.log(`${item.file}:${item.line}:${item.column} ${item.ruleId} — ${item.message}. ${item.guidance}`);
-    if (trace) console.log(`  ${trace.join(' -> ')}`);
-  }
-  if (items.length > 10) console.log(`${items.length - 10} more. Run sloppy check --mode deep for the full report.`);
+  console.log(nextSteps(report).join('\n'));
   process.exitCode = report.complete ? (report.passed ? 0 : 1) : 2;
 }
 
@@ -84,10 +79,10 @@ async function assess(root, output, values, command) {
     } else {
       console.log(formatReportSummary(report));
       console.log(formatReportTags(report));
-      console.log(`Mode ${report.mode}: ${report.summary.surfacedFindings} findings surfaced, ${report.summary.hiddenFindings} hidden.`);
-      console.log(`${report.summary.files} files, ${report.summary.baseline} baseline findings; ${report.summary.baselineConfigured ? 'baseline configured' : 'no baseline configured'}`);
-      console.log(`Report: ${path.join(output, 'report.md')}\nJSON: ${path.join(output, 'report.json')}`);
-      for (const c of report.checks.filter(c => c.status === 'failed')) console.error(`${c.name}: ${c.detail}`);
+      const feedback = nextSteps(report).join('\n');
+      if (report.complete) console.log(feedback);
+      else console.error(feedback);
+      console.log(`Report: ${path.join(output, 'report.md')}`);
       process.exitCode = report.complete ? (report.passed ? 0 : 1) : 2;
     }
 }
